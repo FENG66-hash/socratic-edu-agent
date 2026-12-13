@@ -1,0 +1,11 @@
+[project]
+name = "socratic-edu-agent"
+version = "0.1.0"
+description = "基于认知错因诊断与三级苏格拉底脚手架的启发式导学与错题闭环 AI Agent"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+socratic-edu-agent = "app:main"

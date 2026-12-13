@@ -1,0 +1,19 @@
+# 环境变量与密钥（切勿提交到 GitHub！）
+.env
+
+# 本地运行生成的错题数据库
+data/*.db
+data/*.db-journal
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

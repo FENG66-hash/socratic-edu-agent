@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Socratic-EduAgent | 苏格拉底启发式答疑与错题诊断系统</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --primary: #3b5bdb;
+      --primary-hover: #2f4ac0;
+      --primary-soft: #edf2ff;
+      --accent: #0ca678;
+      --accent-soft: #e6fcf5;
+      --warn: #f08c00;
+      --warn-soft: #fff9db;
+      --danger: #e03131;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+    }
+    /* Sidebar */
+    .sidebar {
+      width: 310px;
+      background: #182235;
+      color: #f8fafc;
+      padding: 22px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      flex-shrink: 0;
+    }
+    .brand h1 { font-size: 19px; font-weight: 700; letter-spacing: 0.3px; }
+    .brand p { font-size: 12px; color: #94a3b8; margin-top: 4px; line-height: 1.5; }
+    .api-box {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .api-box label { font-size: 12px; color: #cbd5e1; display: block; margin-bottom: 6px; }
+    .api-box input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 12px;
+    }
+    .api-hint { font-size: 11px; color: #94a3b8; margin-top: 6px; line-height: 1.4; }
+    .btn-new {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-new:hover { background: var(--primary-hover); }
+    .history-title { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.8px; }
+    .history-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .history-item {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .history-item:hover, .history-item.active {
+      background: rgba(59, 91, 219, 0.28);
+      border-color: #5c7cfa;
+    }
+    .history-item .kp { font-size: 13px; font-weight: 600; color: #f1f5f9; }
+    .history-item .meta {
+      font-size: 11px; color: #94a3b8; margin-top: 4px;
+      display: flex; justify-content: space-between;
+    }
+
+    /* Main Content */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 22px 28px;
+      width: 100%;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+    }
+    .tabs { display: flex; gap: 10px; }
+    .tab-btn {
+      padding: 9px 18px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .status-pill {
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* Stepper */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .step {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+      font-weight: 600;
+    }
+    .step.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .step.done {
+      border-color: #96f2d7;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+    .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .preset-chip {
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid #bac8ff;
+      cursor: pointer;
+    }
+    .preset-chip:hover { background: #dbe4ff; }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    textarea {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      font-size: 14px;
+      font-family: inherit;
+      resize: vertical;
+      line-height: 1.55;
+    }
+    textarea:focus { outline: 2px solid #bac8ff; border-color: var(--primary); }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* Diagnosis Header */
+    .diag-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .diag-badge {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .diag-badge span { font-size: 11px; color: var(--muted); display: block; }
+    .diag-badge strong { font-size: 14px; color: var(--text); margin-top: 3px; display: block; }
+    .diag-summary {
+      font-size: 13px;
+      background: var(--warn-soft);
+      border-left: 4px solid var(--warn);
+      padding: 10px 14px;
+      border-radius: 6px;
+      line-height: 1.5;
+    }
+
+    /* Chat Box */
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 410px;
+      overflow-y: auto;
+      padding: 6px 2px;
+      margin-bottom: 14px;
+    }
+    .msg {
+      max-width: 85%;
+      padding: 12px 15px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+    }
+    .msg.student {
+      align-self: flex-end;
+      background: var(--primary);
+      color: #fff;
+      border-bottom-right-radius: 3px;
+    }
+    .msg.tutor {
+      align-self: flex-start;
+      background: #f1f5f9;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 3px;
+    }
+    .msg-tag {
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      opacity: 0.8;
+    }
+    .reply-bar { display: flex; gap: 10px; }
+    .reply-bar textarea { height: 56px; }
+
+    /* Variant Quiz */
+    .quiz-option {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 11px 14px;
+      margin-top: 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #f8fafc;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.12s;
+    }
+    .quiz-option:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .quiz-option.selected { border-color: var(--primary); background: #dbe4ff; font-weight: 600; }
+
+    /* Dashboard */
+    .stat-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .stat-card .label { font-size: 13px; color: var(--muted); }
+    .stat-card .val { font-size: 28px; font-weight: 700; margin-top: 6px; color: var(--primary); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; background: #f8fafc; }
+    .bar-row { margin-bottom: 10px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+    .bar-track { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--primary); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>🎓 Socratic-EduAgent</h1>
+      <p>基于认知诊断与三级苏格拉底脚手架的启发式答疑与错题闭环系统</p>
+    </div>
+
+    <div class="api-box">
+      <label for="apiKeyInput">🔑 DeepSeek API Key</label>
+      <input id="apiKeyInput" type="password" placeholder="粘贴 sk-... (留空则运行内置演示)" />
+      <div class="api-hint" id="apiStatusHint">支持 deepseek-chat 实时推理；未填密钥时可一键体验完整离线教学演示。</div>
+    </div>
+
+    <button class="btn-new" onclick="resetToNewProblem()">+ 发起新错题启发导学</button>
+
+    <div class="history-title">错题导学记录</div>
+    <div class="history-list" id="historyList"></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="tabs">
+        <button class="tab-btn active" id="tabTutorBtn" onclick="switchTab('tutor')">💬 苏格拉底启发导学台</button>
+        <button class="tab-btn" id="tabDashBtn" onclick="switchTab('dashboard')">📊 错题本与学情诊断看板</button>
+      </div>
+      <div class="status-pill" id="modeBadge">就绪 · 防剧透护栏已开启</div>
+    </div>
+
+    <!-- TUTOR VIEW -->
+    <section id="tutorView">
+      <div class="stepper" id="stepper">
+        <div class="step active" data-step="0">① 认知与错因诊断</div>
+        <div class="step" data-step="1">② L1 方向唤醒</div>
+        <div class="step" data-step="2">③ L2 子问题拆解</div>
+        <div class="step" data-step="3">④ L3 关键步搭桥</div>
+        <div class="step" data-step="4">⑤ 同构变式巩固</div>
+      </div>
+
+      <!-- New Problem Form -->
+      <div class="card" id="newProblemCard">
+        <div style="font-size:15px;font-weight:700;margin-bottom:10px;">提交错题或卡点（点击下方示例可快速填入）</div>
+        <div class="presets">
+          <span class="preset-chip" onclick="fillPreset(0)">📘 示例1：《数据结构》二分查找边界漏判</span>
+          <span class="preset-chip" onclick="fillPreset(1)">📐 示例2：《高中数学》二次函数含参最值分类讨论</span>
+          <span class="preset-chip" onclick="fillPreset(2)">🌐 示例3：《计算机网络》TCP 握手为什么不能是两次</span>
+        </div>
+        <div class="form-group">
+          <label>题目内容 / 问题描述</label>
+          <textarea id="problemInput" rows="4" placeholder="粘贴你做错或卡住的题目、代码片段..."></textarea>
+        </div>
+        <div class="form-group">
+          <label>你的当前想法或错误尝试（帮助 Agent 精准定位错因）</label>
+          <textarea id="attemptInput" rows="2" placeholder="例如：我写了 while left < right，但在单元素数组时返回了 -1..."></textarea>
+        </div>
+        <button class="btn-primary" id="startBtn" onclick="startSession()">开始错因诊断与启发引导</button>
+      </div>
+
+      <!-- Active Session Card -->
+      <div id="sessionWorkspace" class="hidden">
+        <div class="card">
+          <div class="diag-grid">
+            <div class="diag-badge"><span>所属学科</span><strong id="dSubject">-</strong></div>
+            <div class="diag-badge"><span>核心考点</span><strong id="dKp">-</strong></div>
+            <div class="diag-badge"><span>布鲁姆认知层级</span><strong id="dBloom">-</strong></div>
+            <div class="diag-badge"><span>诊断错因类型</span><strong id="dError">-</strong></div>
+          </div>
+          <div class="diag-summary" id="dSummary"></div>
+        </div>
+
+        <div class="card">
+          <div class="chat-list" id="chatList"></div>
+
+          <div class="reply-bar" id="replyBar">
+            <textarea id="replyInput" placeholder="顺着导师的追问写下你的思考（按 Ctrl+Enter 发送）..."></textarea>
+            <button class="btn-primary" id="sendReplyBtn" onclick="sendReply()">发送思考</button>
+          </div>
+
+          <!-- Variant Quiz Panel -->
+          <div id="quizPanel" class="hidden" style="border-top:1px solid var(--border);padding-top:16px;margin-top:10px;">
+            <div style="font-size:15px;font-weight:700;color:var(--primary);margin-bottom:8px;">🎯 举一反三：同考点变式巩固测验</div>
+            <div id="quizQuestion" style="font-size:14px;line-height:1.6;margin-bottom:8px;white-space:pre-wrap;"></div>
+            <div id="quizOptions"></div>
+            <button class="btn-primary" id="submitQuizBtn" style="margin-top:12px;" onclick="submitQuiz()">提交变式题答案并归档错题本</button>
+          </div>
+
+          <!-- Reference Solution Reveal (only visible after COMPLETED) -->
+          <div id="refSolutionBox" class="hidden" style="margin-top:14px;background:var(--accent-soft);border:1px solid #96f2d7;padding:12px 14px;border-radius:8px;font-size:13px;line-height:1.6;">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DASHBOARD VIEW -->
+    <section id="dashboardView" class="hidden">
+      <div class="stat-cards">
+        <div class="stat-card"><div class="label">累计诊断错题数</div><div class="val" id="stTotal">0</div></div>
+        <div class="stat-card"><div class="label">变式巩固已掌握</div><div class="val" id="stMastered" style="color:var(--accent);">0</div></div>
+        <div class="stat-card"><div class="label">闭环掌握率</div><div class="val" id="stRate">0%</div></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:16px;">
+        <div class="card">
+          <div style="font-size:15px;font-weight:700;margin-bottom:14px;">四维错因归因分布</div>
+          <div id="errorBars"></div>
+        </div>
+        <div class="card">
+          <div style="font-size:15px;font-weight:700;margin-bottom:14px;">高频薄弱考点追踪（错题本）</div>
+          <table>
+            <thead>
+              <tr><th>核心考点</th><th>学科</th><th>主要错因</th><th>练习/已掌握</th></tr>
+            </thead>
+            <tbody id="weakKpTable"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const PRESETS = [
+      {
+        problem: "在有序数组 nums 中使用二分查找寻找目标值 target。我初始化了 left = 0, right = len(nums) - 1，循环条件写了 while left < right:，当 nums[mid] > target 时写 right = mid - 1。结果在测试 nums = [5], target = 5 时直接返回了 -1，为什么？",
+        attempt: "我觉得 left < right 就能把整个数组折半查完，不太明白为什么单元素数组会漏掉。"
+      },
+      {
+        problem: "已知函数 f(x) = x^2 - 2ax + 3 在闭区间 [-1, 2] 上的最小值为 1，求实数 a 的值。",
+        attempt: "我直接用顶点公式算出对称轴 x = a，代入顶点纵坐标 3 - a^2 = 1，解得 a = ±√2。但老师批改说我漏解而且其中一个解是错的。"
+      },
+      {
+        problem: "在《计算机网络》中，TCP 建立连接为什么要进行三次握手？如果改成两次握手会发生什么问题？",
+        attempt: "我觉得客户端发一次请求，服务器回一次确认，双方不就知道对方能收发了吗？第三次好像是多余的。"
+      }
+    ];
+
+    let currentSession = null;
+    let selectedQuizOpt = null;
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    apiKeyInput.value = localStorage.getItem("deepseek_api_key") || "";
+    apiKeyInput.addEventListener("input", () => {
+      localStorage.setItem("deepseek_api_key", apiKeyInput.value.trim());
+      updateModeBadge();
+    });
+
+    async function initApp() {
+      try {
+        const res = await fetch("/api/config");
+        const cfg = await res.json();
+        window.serverHasKey = cfg.has_server_key;
+        updateModeBadge(cfg.model);
+      } catch (e) {}
+      await loadHistory();
+    }
+
+    function updateModeBadge(modelName = "deepseek-chat") {
+      const hasKey = window.serverHasKey || apiKeyInput.value.trim().length > 0;
+      const badge = document.getElementById("modeBadge");
+      badge.textContent = hasKey
+        ? `⚡ DeepSeek 实时导学模式 (${modelName})`
+        : "🧪 离线教学演示模式（填入 DeepSeek Key 可切换实时推理）";
+    }
+
+    function fillPreset(idx) {
+      document.getElementById("problemInput").value = PRESETS[idx].problem;
+      document.getElementById("attemptInput").value = PRESETS[idx].attempt;
+    }
+
+    function resetToNewProblem() {
+      currentSession = null;
+      selectedQuizOpt = null;
+      document.getElementById("newProblemCard").classList.remove("hidden");
+      document.getElementById("sessionWorkspace").classList.add("hidden");
+      updateStepper("NEW");
+      switchTab("tutor");
+    }
+
+    function switchTab(tab) {
+      const isTutor = tab === "tutor";
+      document.getElementById("tutorView").classList.toggle("hidden", !isTutor);
+      document.getElementById("dashboardView").classList.toggle("hidden", isTutor);
+      document.getElementById("tabTutorBtn").classList.toggle("active", isTutor);
+      document.getElementById("tabDashBtn").classList.toggle("active", !isTutor);
+      if (!isTutor) loadDashboard();
+    }
+
+    function updateStepper(state) {
+      const map = { NEW: 0, SCAFFOLD_L1: 1, SCAFFOLD_L2: 2, SCAFFOLD_L3: 3, VARIANT_QUIZ: 4, COMPLETED: 5 };
+      const idx = map[state] ?? 0;
+      document.querySelectorAll("#stepper .step").forEach((el, i) => {
+        el.classList.remove("active", "done");
+        if (i < idx) el.classList.add("done");
+        else if (i === idx) el.classList.add("active");
+      });
+    }
+
+    async function startSession() {
+      const problem_text = document.getElementById("problemInput").value.trim();
+      const student_attempt = document.getElementById("attemptInput").value.trim();
+      if (!problem_text) return alert("请先输入或选择一道错题！");
+
+      const btn = document.getElementById("startBtn");
+      btn.disabled = true;
+      btn.textContent = "Agent 正在进行认知诊断与构建脚手架...";
+      try {
+        const res = await fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ problem_text, student_attempt, api_key: apiKeyInput.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "请求失败");
+        renderSession(data);
+        await loadHistory();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "开始错因诊断与启发引导";
+      }
+    }
+
+    async function sendReply() {
+      if (!currentSession) return;
+      const input = document.getElementById("replyInput");
+      const message = input.value.trim();
+      if (!message) return;
+
+      const btn = document.getElementById("sendReplyBtn");
+      btn.disabled = true;
+      btn.textContent = "导师思考中...";
+      try {
+        const res = await fetch(`/api/sessions/${currentSession.id}/reply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, api_key: apiKeyInput.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "发送失败");
+        input.value = "";
+        renderSession(data);
+        await loadHistory();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "发送思考";
+      }
+    }
+
+    async function submitQuiz() {
+      if (!currentSession || !selectedQuizOpt) return alert("请先选择一个选项！");
+      const btn = document.getElementById("submitQuizBtn");
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/sessions/${currentSession.id}/quiz`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ selected_option: selectedQuizOpt })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "提交失败");
+        renderSession(data);
+        await loadHistory();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderSession(session) {
+      currentSession = session;
+      document.getElementById("newProblemCard").classList.add("hidden");
+      document.getElementById("sessionWorkspace").classList.remove("hidden");
+
+      document.getElementById("dSubject").textContent = session.subject;
+      document.getElementById("dKp").textContent = session.knowledge_point;
+      document.getElementById("dBloom").textContent = session.bloom_level;
+      document.getElementById("dError").textContent = session.error_type;
+      document.getElementById("dSummary").textContent = "📋 学情诊断：" + session.diagnosis_summary;
+
+      updateStepper(session.state);
+
+      const chatList = document.getElementById("chatList");
+      chatList.innerHTML = "";
+      (session.messages || []).forEach(m => {
+        const div = document.createElement("div");
+        div.className = `msg ${m.role}`;
+        const tag = document.createElement("div");
+        tag.className = "msg-tag";
+        tag.textContent = m.role === "student" ? "🧑‍🎓 我的思考" : `🤖 苏格拉底导师 (${m.stage})`;
+        const body = document.createElement("div");
+        body.textContent = m.content;
+        div.appendChild(tag);
+        div.appendChild(body);
+        chatList.appendChild(div);
+      });
+      chatList.scrollTop = chatList.scrollHeight;
+
+      const isQuiz = session.state === "VARIANT_QUIZ";
+      const isDone = session.state === "COMPLETED";
+      document.getElementById("replyBar").classList.toggle("hidden", isQuiz || isDone);
+
+      const quizPanel = document.getElementById("quizPanel");
+      if ((isQuiz || isDone) && session.variant_quiz) {
+        quizPanel.classList.remove("hidden");
+        document.getElementById("quizQuestion").textContent = session.variant_quiz.question;
+        const optContainer = document.getElementById("quizOptions");
+        optContainer.innerHTML = "";
+        Object.entries(session.variant_quiz.options || {}).forEach(([k, v]) => {
+          const btn = document.createElement("button");
+          btn.className = "quiz-option" + ((session.variant_user_answer === k || selectedQuizOpt === k) ? " selected" : "");
+          btn.textContent = `${k}. ${v}`;
+          if (!isDone) {
+            btn.onclick = () => {
+              selectedQuizOpt = k;
+              document.querySelectorAll(".quiz-option").forEach(b => b.classList.remove("selected"));
+              btn.classList.add("selected");
+            };
+          }
+          optContainer.appendChild(btn);
+        });
+        document.getElementById("submitQuizBtn").classList.toggle("hidden", isDone);
+      } else {
+        quizPanel.classList.add("hidden");
+      }
+
+      const refBox = document.getElementById("refSolutionBox");
+      if (isDone && session.reference_solution) {
+        refBox.classList.remove("hidden");
+        refBox.textContent = "✅ 原题标准推导锚点（结课后解锁）：" + session.reference_solution;
+      } else {
+        refBox.classList.add("hidden");
+      }
+    }
+
+    async function loadHistory() {
+      const res = await fetch("/api/sessions");
+      const data = await res.json();
+      const container = document.getElementById("historyList");
+      container.innerHTML = "";
+      (data.sessions || []).forEach(s => {
+        const item = document.createElement("div");
+        item.className = "history-item" + (currentSession && currentSession.id === s.id ? " active" : "");
+        const statusMap = { mastered: "✅ 已掌握", needs_review: "⚠️ 待复习", guided_solved: "🎯 待测验", in_progress: "💬 引导中" };
+        item.innerHTML = `
+          <div class="kp">${escapeHtml(s.knowledge_point)}</div>
+          <div class="meta"><span>${escapeHtml(s.subject)} · ${escapeHtml(s.error_type)}</span><span>${escapeHtml(statusMap[s.mastery_status] || s.state)}</span></div>
+        `;
+        item.onclick = async () => {
+          selectedQuizOpt = null;
+          const detail = await (await fetch(`/api/sessions/${s.id}`)).json();
+          switchTab("tutor");
+          renderSession(detail);
+          loadHistory();
+        };
+        container.appendChild(item);
+      });
+    }
+
+    async function loadDashboard() {
+      const stats = await (await fetch("/api/dashboard")).json();
+      document.getElementById("stTotal").textContent = stats.total_mistakes;
+      document.getElementById("stMastered").textContent = stats.mastered_count;
+      document.getElementById("stRate").textContent = stats.mastery_rate + "%";
+
+      const bars = document.getElementById("errorBars");
+      bars.innerHTML = "";
+      if (!stats.error_distribution.length) {
+        bars.innerHTML = "<p style='font-size:13px;color:var(--muted);'>暂无错题数据，先去导学台体验一道题吧！</p>";
+      } else {
+        stats.error_distribution.forEach(e => {
+          const pct = stats.total_mistakes ? Math.round((e.count / stats.total_mistakes) * 100) : 0;
+          bars.innerHTML += `
+            <div class="bar-row">
+              <div class="bar-label"><span>${escapeHtml(e.error_type)}</span><strong>${Number(e.count)} 题 (${pct}%)</strong></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+            </div>
+          `;
+        });
+      }
+
+      const tbody = document.getElementById("weakKpTable");
+      tbody.innerHTML = "";
+      if (!stats.weak_knowledge_points.length) {
+        tbody.innerHTML = "<tr><td colspan='4' style='color:var(--muted);'>暂无记录</td></tr>";
+      } else {
+        stats.weak_knowledge_points.forEach(k => {
+          tbody.innerHTML += `
+            <tr>
+              <td><strong>${escapeHtml(k.knowledge_point)}</strong></td>
+              <td>${escapeHtml(k.subject)}</td>
+              <td>${escapeHtml(k.error_type)}</td>
+              <td>${Number(k.mastered_count)} / ${Number(k.count)} 已掌握</td>
+            </tr>
+          `;
+        });
+      }
+    }
+
+    document.getElementById("replyInput").addEventListener("keydown", e => {
+      if (e.ctrlKey && e.key === "Enter") sendReply();
+    });
+
+    initApp();
+  </script>
+</body>
+</html>
