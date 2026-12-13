@@ -6,6 +6,8 @@ import argparse
 import json
 import os
 import re
+import socket
+import sys
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +21,17 @@ from socratic_agent.storage import MistakeStorage
 
 ROOT_DIR = Path(__file__).resolve().parent
 STATIC_INDEX = ROOT_DIR / "static" / "index.html"
+
+
+class ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    """在 Windows 下禁用 SO_REUSEADDR 端口抢占，避免后台残留旧进程导致新代码不生效。"""
+
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self) -> None:
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def load_dotenv(env_path: Path) -> None:
@@ -41,13 +54,13 @@ def create_app_handler(orchestrator: SocraticOrchestrator) -> type[BaseHTTPReque
 
     class SocraticRequestHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
-            # 保持终端日志简洁清晰
             print(f"[Socratic-EduAgent] {self.address_string()} - {fmt % args}")
 
         def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -67,6 +80,7 @@ def create_app_handler(orchestrator: SocraticOrchestrator) -> type[BaseHTTPReque
                 content = STATIC_INDEX.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
@@ -143,6 +157,18 @@ def create_app_handler(orchestrator: SocraticOrchestrator) -> type[BaseHTTPReque
             except Exception as exc:  # noqa: BLE001
                 self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
+        def do_DELETE(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            match = re.fullmatch(r"/api/sessions/([a-f0-9]+)", parsed.path)
+            if not match:
+                self._send_json({"error": "未知接口路径"}, HTTPStatus.NOT_FOUND)
+                return
+            deleted = orchestrator.storage.delete_session(match.group(1))
+            if not deleted:
+                self._send_json({"error": "会话不存在"}, HTTPStatus.NOT_FOUND)
+                return
+            self._send_json({"ok": True})
+
     return SocraticRequestHandler
 
 
@@ -161,13 +187,25 @@ def main() -> None:
     args = parser.parse_args()
 
     orchestrator = build_orchestrator()
-    server = ThreadingHTTPServer((args.host, args.port), create_app_handler(orchestrator))
+    try:
+        server = ExclusiveThreadingHTTPServer(
+            (args.host, args.port), create_app_handler(orchestrator)
+        )
+    except OSError as exc:
+        print(
+            f"\n[启动提示] 端口 {args.port} 当前已被旧服务窗口占用 ({exc})。\n"
+            f"请先关闭之前打开的终端窗口，或使用 start.bat 自动重启服务，也可指定新端口：python app.py --port 8001\n"
+        )
+        sys.exit(1)
+
     url = f"http://{args.host}:{args.port}"
-    print(f"\n====================================================")
+    print("\n====================================================")
     print(f" Socratic-EduAgent 已启动: {url}")
     print(f" 当前默认模型: {orchestrator.llm.model} ({orchestrator.llm.base_url})")
-    print(f" 模式状态: {'DeepSeek 实时连接已就绪' if not orchestrator.llm.is_demo else '网页端可输入 API Key 或直接体验内置演示模式'}")
-    print(f"====================================================\n")
+    print(
+        f" 模式状态: {'DeepSeek 实时连接已就绪' if not orchestrator.llm.is_demo else '网页端可输入 API Key 或直接体验内置演示模式'}"
+    )
+    print("====================================================\n")
 
     if not args.no_browser:
         webbrowser.open(url)

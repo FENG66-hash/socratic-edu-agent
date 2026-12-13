@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from enum import Enum
 from typing import Any
 
@@ -24,6 +25,26 @@ class TutorState(str, Enum):
 
 
 VALID_ERROR_TYPES = {"概念混淆", "审题偏差", "推理断层", "计算或实现失误"}
+
+
+def _safe_bool(val: Any) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return val.strip().lower() in {"true", "1", "yes"}
+    return bool(val)
+
+
+def _safe_int(val: Any, default: int = 3, min_v: int = 1, max_v: int = 5) -> int:
+    try:
+        if isinstance(val, str):
+            m = re.search(r"-?\d+", val)
+            num = int(m.group(0)) if m else default
+        else:
+            num = int(val)
+    except (TypeError, ValueError):
+        num = default
+    return max(min_v, min(max_v, num))
 
 
 class SocraticOrchestrator:
@@ -54,6 +75,8 @@ class SocraticOrchestrator:
             temperature=0.2,
             api_key_override=api_key_override,
             demo_stage="diagnose",
+            demo_level=1,
+            problem_hint=problem_clean,
         )
 
         error_type = str(result.get("error_type", "推理断层")).strip()
@@ -105,16 +128,20 @@ class SocraticOrchestrator:
         if current_state in (TutorState.VARIANT_QUIZ.value, TutorState.COMPLETED.value):
             return self._sanitize_for_client(session)
 
-        current_level = int(session["scaffold_level"])
+        current_level = _safe_int(session.get("scaffold_level"), default=1, min_v=1, max_v=3)
         self.storage.add_message(session_id, "student", current_state, reply_clean)
 
+        # 若本轮未解出，下一轮应采取的脚手架提示深度（1->L2拆解，2->L3搭桥，3->收尾复盘）
+        target_prompt_level = min(3, current_level + 1) if current_level < 3 else 3
         system_prompt = SCAFFOLD_SYSTEM_PROMPT.format(
             problem_text=session["problem_text"],
             knowledge_point=session["knowledge_point"],
             error_type=session["error_type"],
             reference_solution=session["reference_solution"],
-            current_level=current_level,
+            current_level=target_prompt_level,
         )
+        if current_level >= 3:
+            system_prompt += "\n【重要收尾指令】：当前已是第 3 轮引导结束，若学生仍未独立解出，请在 tutor_reply 中温和给出完整解题思路复盘（不要再继续追问新问题），并将 should_advance_to_quiz 设为 true。"
 
         history_messages = [{"role": "system", "content": system_prompt}]
         for msg in session["messages"]:
@@ -127,12 +154,16 @@ class SocraticOrchestrator:
             temperature=0.3,
             api_key_override=api_key_override,
             demo_stage="scaffold",
+            demo_level=current_level,
+            problem_hint=session["problem_text"],
         )
 
-        is_solved = bool(eval_result.get("is_solved", False))
-        score = max(1, min(5, int(eval_result.get("understanding_score", 3))))
-        should_advance = bool(eval_result.get("should_advance_to_quiz", False))
-        tutor_reply = str(eval_result.get("tutor_reply") or "").strip()
+        is_solved = _safe_bool(eval_result.get("is_solved", False))
+        score = _safe_int(eval_result.get("understanding_score"), default=3, min_v=1, max_v=5)
+        should_advance = _safe_bool(eval_result.get("should_advance_to_quiz", False))
+        tutor_reply = str(
+            eval_result.get("tutor_reply") or "我们回顾一下刚才的关键条件，试着用下面的变式题检验一下理解。"
+        ).strip()
 
         # 状态转移规则：已解出 或 已完成第 3 级脚手架引导 -> 自动生成同考点变式题
         if is_solved or should_advance or current_level >= 3:
@@ -170,6 +201,8 @@ class SocraticOrchestrator:
         session = self.storage.get_session(session_id)
         if not session or not session.get("variant_quiz"):
             raise ValueError("当前会话尚未生成变式巩固题")
+        if session.get("state") == TutorState.COMPLETED.value:
+            return self._sanitize_for_client(session)
 
         choice = selected_option.strip().upper()
         if choice not in {"A", "B", "C", "D"}:
@@ -181,11 +214,11 @@ class SocraticOrchestrator:
         mastery_status = "mastered" if is_correct else "needs_review"
 
         feedback = (
-            f"🎉 **变式题回答正确（你选了 {choice}）！** 该考点已标记为【已掌握】并归档至错题本。\n\n"
-            f"**解析**：{quiz.get('explanation', '')}"
+            f"🎉 变式题回答正确（你选了 {choice}）！该考点已标记为【已掌握】并归档至错题本。\n\n"
+            f"解析：{quiz.get('explanation', '')}"
             if is_correct
-            else f"💡 **这道变式题选错了（你选了 {choice}，正确答案是 {correct_opt}）**。已将该考点标记为【待重点复习】放入错题本。\n\n"
-            f"**解析**：{quiz.get('explanation', '')}"
+            else f"💡 这道变式题选错了（你选了 {choice}，正确答案是 {correct_opt}）。已将该考点标记为【待重点复习】放入错题本。\n\n"
+            f"解析：{quiz.get('explanation', '')}"
         )
 
         self.storage.add_message(
@@ -221,22 +254,38 @@ class SocraticOrchestrator:
         quiz = self.llm.chat_json(
             messages=[
                 {"role": "system", "content": prompt},
-                {"role": "user", "content": "请生成1道针对性的同考点变式单选题。"},
+                {
+                    "role": "user",
+                    "content": f"请围绕考点【{session['knowledge_point']}】生成1道针对性的同考点变式单选题。",
+                },
             ],
             temperature=0.4,
             api_key_override=api_key_override,
             demo_stage="variant_quiz",
+            problem_hint=session["problem_text"],
         )
-        options = quiz.get("options") or {}
+        raw_options = quiz.get("options") or {}
+        normalized_options: dict[str, str] = {}
+        keys = ("A", "B", "C", "D")
+        if isinstance(raw_options, list):
+            for idx, key in enumerate(keys):
+                val = str(raw_options[idx]).strip() if idx < len(raw_options) else f"选项 {key}"
+                val = re.sub(rf"^{key}[\.、:：\)\s]+", "", val)
+                normalized_options[key] = val
+        elif isinstance(raw_options, dict):
+            for key in keys:
+                val = str(raw_options.get(key) or f"选项 {key}").strip()
+                val = re.sub(rf"^{key}[\.、:：\)\s]+", "", val)
+                normalized_options[key] = val
+        else:
+            normalized_options = {k: f"选项 {k}" for k in keys}
+
         correct = str(quiz.get("correct_option", "A")).strip().upper()[:1]
         if correct not in {"A", "B", "C", "D"}:
             correct = "A"
         return {
             "question": str(quiz.get("question") or "请完成同考点巩固练习：").strip(),
-            "options": {
-                k: str(options.get(k) or f"选项 {k}").strip()
-                for k in ("A", "B", "C", "D")
-            },
+            "options": normalized_options,
             "correct_option": correct,
             "explanation": str(quiz.get("explanation") or "").strip(),
         }

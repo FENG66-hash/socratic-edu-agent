@@ -85,12 +85,30 @@
       padding: 10px 12px;
       cursor: pointer;
       transition: all 0.15s;
+      position: relative;
     }
     .history-item:hover, .history-item.active {
       background: rgba(59, 91, 219, 0.28);
       border-color: #5c7cfa;
     }
-    .history-item .kp { font-size: 13px; font-weight: 600; color: #f1f5f9; }
+    .history-item .kp {
+      font-size: 13px; font-weight: 600; color: #f1f5f9;
+      padding-right: 20px;
+    }
+    .history-del {
+      position: absolute;
+      top: 7px;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 14px;
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px 4px;
+      border-radius: 4px;
+    }
+    .history-del:hover { color: #fff; background: rgba(224, 49, 49, 0.75); }
     .history-item .meta {
       font-size: 11px; color: #94a3b8; margin-top: 4px;
       display: flex; justify-content: space-between;
@@ -207,6 +225,8 @@
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 
@@ -452,6 +472,7 @@
 
     let currentSession = null;
     let selectedQuizOpt = null;
+    let isSubmitting = false;
 
     function escapeHtml(str) {
       return String(str ?? "")
@@ -521,10 +542,12 @@
     }
 
     async function startSession() {
+      if (isSubmitting) return;
       const problem_text = document.getElementById("problemInput").value.trim();
       const student_attempt = document.getElementById("attemptInput").value.trim();
       if (!problem_text) return alert("请先输入或选择一道错题！");
 
+      isSubmitting = true;
       const btn = document.getElementById("startBtn");
       btn.disabled = true;
       btn.textContent = "Agent 正在进行认知诊断与构建脚手架...";
@@ -541,17 +564,19 @@
       } catch (err) {
         alert(err.message);
       } finally {
+        isSubmitting = false;
         btn.disabled = false;
         btn.textContent = "开始错因诊断与启发引导";
       }
     }
 
     async function sendReply() {
-      if (!currentSession) return;
+      if (!currentSession || isSubmitting) return;
       const input = document.getElementById("replyInput");
       const message = input.value.trim();
       if (!message) return;
 
+      isSubmitting = true;
       const btn = document.getElementById("sendReplyBtn");
       btn.disabled = true;
       btn.textContent = "导师思考中...";
@@ -569,13 +594,15 @@
       } catch (err) {
         alert(err.message);
       } finally {
+        isSubmitting = false;
         btn.disabled = false;
         btn.textContent = "发送思考";
       }
     }
 
     async function submitQuiz() {
-      if (!currentSession || !selectedQuizOpt) return alert("请先选择一个选项！");
+      if (!currentSession || !selectedQuizOpt || isSubmitting) return alert("请先选择一个选项！");
+      isSubmitting = true;
       const btn = document.getElementById("submitQuizBtn");
       btn.disabled = true;
       try {
@@ -591,6 +618,7 @@
       } catch (err) {
         alert(err.message);
       } finally {
+        isSubmitting = false;
         btn.disabled = false;
       }
     }
@@ -672,8 +700,16 @@
         const statusMap = { mastered: "✅ 已掌握", needs_review: "⚠️ 待复习", guided_solved: "🎯 待测验", in_progress: "💬 引导中" };
         item.innerHTML = `
           <div class="kp">${escapeHtml(s.knowledge_point)}</div>
+          <button class="history-del" title="删除此条记录">×</button>
           <div class="meta"><span>${escapeHtml(s.subject)} · ${escapeHtml(s.error_type)}</span><span>${escapeHtml(statusMap[s.mastery_status] || s.state)}</span></div>
         `;
+        item.querySelector(".history-del").onclick = async (ev) => {
+          ev.stopPropagation();
+          await fetch(`/api/sessions/${s.id}`, { method: "DELETE" });
+          if (currentSession && currentSession.id === s.id) resetToNewProblem();
+          await loadHistory();
+          if (!document.getElementById("dashboardView").classList.contains("hidden")) loadDashboard();
+        };
         item.onclick = async () => {
           selectedQuizOpt = null;
           const detail = await (await fetch(`/api/sessions/${s.id}`)).json();

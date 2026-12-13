@@ -144,6 +144,13 @@ class MistakeStorage:
             session["variant_quiz"] = None
         return session
 
+    def delete_session(self, session_id: str) -> bool:
+        """删除单条错题会话及其关联对话记录。"""
+        with closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+            cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            return cur.rowcount > 0
+
     def list_sessions(self, limit: int = 30) -> list[dict[str, Any]]:
         with closing(self._connect()) as conn, conn:
             rows = conn.execute(
