@@ -102,10 +102,98 @@ class LLMClient:
     def _demo_response(
         self, messages: list[dict[str, str]], stage: str
     ) -> dict[str, Any]:
-        """离线演示模式：无需消耗 Token 即可完整走通三级苏格拉底引导与变式巩固闭环。"""
+        """离线演示模式：无需消耗 Token 即可按题型匹配完整走通三级苏格拉底引导与变式巩固闭环。"""
+        full_context = "\n".join(
+            m.get("content", "") for m in messages if m.get("role") == "user"
+        )
         last_user = next(
             (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
         )
+
+        if "f(x)" in full_context or "对称轴" in full_context or "二次函数" in full_context:
+            topic = "quadratic"
+        elif "TCP" in full_context or "握手" in full_context or "计算机网络" in full_context:
+            topic = "tcp"
+        else:
+            topic = "binary_search"
+
+        if topic == "quadratic":
+            if stage == "diagnose":
+                return {
+                    "subject": "高中数学",
+                    "knowledge_point": "二次函数定轴动区间分类讨论",
+                    "bloom_level": "分析",
+                    "error_type": "推理断层",
+                    "diagnosis_summary": "默认对称轴 x=a 必然落在闭区间 [-1, 2] 内部，未按对称轴与区间的位置关系分类讨论。",
+                    "reference_solution": "开口向上，对称轴 x=a。① a < -1 时，f(-1)=4+2a=1 得 a=-3/2；② -1 <= a <= 2 时，f(a)=3-a^2=1 得 a=√2（a=-√2<-1 舍去）；③ a > 2 时，f(2)=7-4a=1 得 a=3/2（不在 a>2 内舍去）。综上 a=-3/2 或 √2。",
+                    "tutor_reply": "你用顶点公式算出对称轴 `x = a` 并代入顶点值这一步思路是对的！不过先停下来画个草图想一想：题目要求的是**闭区间 `[-1, 2]`** 上的最小值，如果 `a = -2`，此时顶点 `x = -2` 还在 `[-1, 2]` 里面吗？如果不在，最小值还会是顶点纵坐标 `3 - a^2` 吗？",
+                }
+            if stage == "scaffold":
+                solved_kw = ["分类", "左", "右", "-3/2", "√2", "舍去", "端点", "f(-1)", "f(2)"]
+                if sum(1 for k in solved_kw if k in last_user) >= 2:
+                    return {
+                        "is_solved": True,
+                        "understanding_score": 5,
+                        "should_advance_to_quiz": True,
+                        "tutor_reply": "太棒了！你已经掌握了**含参二次函数最值分类讨论**的核心：对称轴 `x = a` 必须按 `a < -1`（在区间左侧取 `f(-1)`）、`-1 <= a <= 2`（在区间内取顶点，注意检验 `a = -√2 < -1` 需舍去）和 `a > 2`（在区间右侧取 `f(2)`）三段检验，最终解得 `a = -3/2` 或 `√2`。来做一道同考点变式题巩固一下！",
+                    }
+                return {
+                    "is_solved": False,
+                    "understanding_score": 3,
+                    "should_advance_to_quiz": False,
+                    "tutor_reply": "好问题！因为开口向上，当对称轴 `x = a` 跑到区间 `[-1, 2]` **左边**（即 `a < -1`）时，函数在 `[-1, 2]` 上单调递增，最小值就只能取左端点 `f(-1)` 了；同理，`a > 2` 时取右端点 `f(2)`。顺着这个思路，你先检查一下你刚才算出的 `a = -√2`（约 `-1.414`），它满足 `-1 <= a <= 2` 吗？",
+                }
+            return {
+                "question": "【同考点变式】已知函数 f(x) = x^2 - 2ax + 1 在闭区间 [0, 2] 上的最小值为 -3，则符合条件的实数 a 的值为？",
+                "options": {
+                    "A": "a = ±2",
+                    "B": "a = 2",
+                    "C": "a = -2 或 a = 2",
+                    "D": "a = 2 或 a = 3",
+                },
+                "correct_option": "B",
+                "explanation": "对称轴为 x = a。当 0 <= a <= 2 时，f(a) = 1 - a^2 = -3，得 a = 2（a = -2 不在 [0, 2] 内舍去）；当 a < 0 时 f(0) = 1 != -3；当 a > 2 时 f(2) = 5 - 4a = -3 得 a = 2（不在 a > 2 内舍去）。故仅有 a = 2。",
+            }
+
+        if topic == "tcp":
+            if stage == "diagnose":
+                return {
+                    "subject": "计算机网络",
+                    "knowledge_point": "TCP 三次握手机制与历史失效连接",
+                    "bloom_level": "理解",
+                    "error_type": "概念混淆",
+                    "diagnosis_summary": "仅考虑了正常网络下的双方收发确认，忽略了网络延迟导致的“已失效历史 SYN 报文”风险。",
+                    "reference_solution": "三次握手核心目的：1）确认双方发送与接收能力均正常；2）同步初始序列号 ISN；3）防止已失效的历史连接请求报文突然到达服务器，导致服务器白白建立连接并浪费资源。",
+                    "tutor_reply": "你对前两次握手确认“双向可达”的理解很直观！但计算机网络里经常会出现**报文在网络中滞留延迟**的情况。设想一下：如果只有两次握手，客户端之前发了一个超时重传后已经废弃的旧 `SYN` 请求，结果它绕了一圈晚到了服务器——服务器收到后直接回 `SYN+ACK` 并立刻分配资源进入 `ESTABLISHED` 状态，你觉得接下来会发生什么？",
+                }
+            if stage == "scaffold":
+                solved_kw = ["浪费", "资源", "空等", "失效", "旧", "历史", "不理", "序列号"]
+                if sum(1 for k in solved_kw if k in last_user) >= 2:
+                    return {
+                        "is_solved": True,
+                        "understanding_score": 5,
+                        "should_advance_to_quiz": True,
+                        "tutor_reply": "完全抓住了本质！如果只有两次握手，服务器收到延迟的历史 `SYN` 就会单方面建立连接并一直傻等客户端发数据，白白耗尽连接资源；而有了第三次 `ACK`，客户端可以拒绝确认这个旧连接，从而把资源损耗挡在门外。来挑战一道同考点变式题！",
+                    }
+                return {
+                    "is_solved": False,
+                    "understanding_score": 3,
+                    "should_advance_to_quiz": False,
+                    "tutor_reply": "提示一下：客户端早就忘了那个旧请求，所以客户端**不会理会**服务器发来的 `SYN+ACK`。但服务器并不知道这是一个迟到的旧请求啊！如果两次握手就算连接成功，服务器会一直保持这个连接处于什么状态？这对服务器有什么危害？",
+                }
+            return {
+                "question": "【同考点变式】关于 TCP 为什么采用“三次握手”而不是“两次握手”建立连接，下列核心原因描述最准确的是？",
+                "options": {
+                    "A": "三次握手可以加密传输层数据包，防止中间人窃听",
+                    "B": "防止已失效的旧连接请求报文突然传到服务端，避免服务端空耗资源",
+                    "C": "两次握手无法传输超过 1500 字节的报文段",
+                    "D": "第三次握手用于协商 HTTP 协议版本号",
+                },
+                "correct_option": "B",
+                "explanation": "三次握手不仅同步初始序列号并确认双方收发能力，最关键的是防止滞留在网络中的历史失效 SYN 报文到达服务端后导致服务端单方面建立无效连接、浪费内存与端口资源。",
+            }
+
+        # 默认示例：数据结构二分查找
         if stage == "diagnose":
             return {
                 "subject": "数据结构与算法",
